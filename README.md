@@ -138,6 +138,24 @@ npm run deploy:all     # = bash deploy.sh all
 npm run deploy         # = bash deploy.sh deploy
 ```
 
+### First run on Windows / Git Bash
+
+`deploy.sh` installs the Firebase CLI the first time (once, ~1–3 minutes, with npm
+progress printed) and then reuses it, so later runs start instantly. If you prefer to
+install it yourself first:
+
+```bash
+npm install -g firebase-tools
+firebase --version
+firebase login
+```
+
+If the browser does not open on Windows, use the copy-paste flow:
+
+```bash
+firebase login --no-localhost
+```
+
 ### Deploying from CI (no browser)
 
 ```bash

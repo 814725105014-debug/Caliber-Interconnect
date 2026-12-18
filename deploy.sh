@@ -50,8 +50,8 @@ TOKEN="${FIREBASE_TOKEN:-${FIREBASE_CI_TOKEN:-}}"
 SKIP_CONFIG=0
 DRY_RUN=0
 ASSUME_YES=0
-FIREBASE=(npx --yes firebase-tools@latest)
 HELPER=(node scripts/fb-helper.mjs)
+FB_BIN=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -70,7 +70,44 @@ done
 
 [[ -n "$TOKEN" ]] && export FIREBASE_TOKEN="$TOKEN"
 
-fb() { "${FIREBASE[@]}" "$@"; }
+# Prefer a real binary (global or project-local) over npx: npx re-resolves the
+# package over the network on every call and prints nothing while it downloads,
+# which looks exactly like the script hanging.
+resolve_cli() {
+  [[ -n "$FB_BIN" ]] && return 0
+  if [[ -x node_modules/.bin/firebase ]]; then FB_BIN="node_modules/.bin/firebase"; return 0; fi
+  if command -v firebase >/dev/null 2>&1; then FB_BIN="$(command -v firebase)"; return 0; fi
+  return 1
+}
+
+fb() {
+  if resolve_cli; then "$FB_BIN" "$@"; else npx --yes firebase-tools@latest "$@"; fi
+}
+
+ensure_cli() {
+  step "Firebase CLI"
+
+  if resolve_cli; then
+    ok "Using ${FB_BIN} — $("$FB_BIN" --version 2>/dev/null || echo 'present')"
+    return 0
+  fi
+
+  info "Not installed yet — installing firebase-tools once (1–3 minutes)."
+  info "npm progress is printed below. On the first run this is the step"
+  info "that can look like it is stuck; it is only downloading."
+  echo
+
+  if ! npm install -g --no-audit --no-fund firebase-tools@latest; then
+    warn "Global install failed (usually a permissions issue) — trying a local install instead…"
+    npm install -D --no-audit --no-fund firebase-tools@latest \
+      || die "Could not install firebase-tools. Install Node.js LTS from https://nodejs.org and retry."
+  fi
+
+  hash -r 2>/dev/null || true
+  resolve_cli || die "firebase-tools is installed but the 'firebase' command is not on PATH.
+   Close and reopen Git Bash, then run: bash deploy.sh doctor"
+  ok "Firebase CLI $("$FB_BIN" --version 2>/dev/null || echo 'installed')"
+}
 
 project_id() {
   if [[ -n "$PROJECT_OVERRIDE" ]]; then printf '%s' "$PROJECT_OVERRIDE"; return; fi
@@ -87,6 +124,7 @@ set_project() {
 is_logged_in() {
   [[ -n "${FIREBASE_TOKEN:-}" ]] && return 0
   [[ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]] && return 0
+
   local out
   out="$(fb --json login:list 2>/dev/null || true)"
   printf '%s' "$out" | "${HELPER[@]}" is-logged-in >/dev/null 2>&1
@@ -104,6 +142,8 @@ preflight() {
   command -v npx >/dev/null 2>&1 || die "npx not found — reinstall Node.js."
   ok "npx available"
 
+  ensure_cli
+
   [[ -f firebase.json ]] || die "firebase.json is missing — cannot deploy."
   [[ -d public ]] || die "public/ is missing — nothing to host."
   [[ -f public/index.html ]] || die "public/index.html is missing."
@@ -118,6 +158,7 @@ preflight() {
 do_login() {
   step "Firebase authentication"
 
+  info "Checking saved Firebase credentials…"
   if is_logged_in; then
     ok "Already signed in to Firebase CLI"
     return 0
@@ -142,7 +183,11 @@ do_login() {
 
   if ! fb login --reauth; then
     warn "Browser login did not complete."
-    info "Fallback: npx firebase-tools login:ci  →  FIREBASE_TOKEN='1//…' bash deploy.sh all -y"
+    echo
+    info "Try the copy-paste flow instead (works everywhere, incl. Git Bash):"
+    info "    firebase login --no-localhost"
+    info "  → open the printed URL, approve, paste the code back here."
+    info "Or use a CI token: firebase login:ci  →  FIREBASE_TOKEN='1//…' bash deploy.sh all -y"
     die "Firebase login failed."
   fi
 
@@ -259,7 +304,7 @@ doctor() {
   step "Web app config in repo"
   "${HELPER[@]}" web-config-summary 2>/dev/null || true
   step "Authentication"
-  if is_logged_in; then ok "Firebase CLI is authenticated"; else warn "Not signed in — run: npx firebase-tools login"; fi
+  if is_logged_in; then ok "Firebase CLI is authenticated"; else warn "Not signed in — run: bash deploy.sh login   (or: firebase login)"; fi
   echo
   ok "Doctor finished — nothing remote was changed."
 }
