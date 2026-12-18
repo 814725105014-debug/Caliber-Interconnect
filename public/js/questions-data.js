@@ -1,14 +1,14 @@
 /**
- * Unistring Tech Solution — Placement Drive Question Bank Meta
+ * Caliber Interconnect — Placement Drive Question Bank Meta
  */
 
 export const DEFAULT_QUIZ_META = {
-  quizId: 'uts-placement-2026',
-  clubName: 'Unistring Tech Solution',
+  quizId: 'ci-placement-2026',
+  clubName: 'Caliber Interconnect',
   departmentName: 'Placement Drive',
-  collegeName: 'Unistring Tech Solution',
+  collegeName: 'Caliber Interconnect',
   quizTitle: 'Placement Drive Assessment',
-  workshopTitle: 'Unistring Placement Assessment',
+  workshopTitle: 'Caliber Interconnect Placement Assessment',
   topicsSummary: 'Technical, problem solving, and aptitude assessment.',
   totalQuestions: 50,
   defaultDurationMinutes: 45,

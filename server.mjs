@@ -1,5 +1,5 @@
 /**
- * Preview Static HTTP Server for Unistring Tech Solution Assessment Portal
+ * Preview Static HTTP Server for Caliber Interconnect Assessment Portal
  * Mirrors Firebase Hosting (`public/`, `cleanUrls: true`) and binds to 0.0.0.0
  * so the Live Preview works seamlessly in any browser/mobile viewport.
  */
@@ -73,5 +73,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Unistring Tech Solution Assessment Portal live at http://${HOST}:${PORT}`);
+  console.log(`Caliber Interconnect Assessment Portal live at http://${HOST}:${PORT}`);
 });

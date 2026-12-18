@@ -1,5 +1,5 @@
 /**
- * Unistring Tech Solution — Mobile-First Proctoring & Anti-Cheat Engine
+ * Caliber Interconnect — Mobile-First Proctoring & Anti-Cheat Engine
  * Placement Drive Assessment
  */
 
@@ -228,10 +228,10 @@ export class ExamProctor {
 
     // 8. Browser Back Button Guard during active exam
     try {
-      history.pushState({ embedxExamGuard: true }, '', window.location.href);
+      history.pushState({ examGuard: true }, '', window.location.href);
       bind(window, 'popstate', () => {
         if (!this.active || this.submitted) return;
-        history.pushState({ embedxExamGuard: true }, '', window.location.href);
+        history.pushState({ examGuard: true }, '', window.location.href);
         this._handleViolation('Attempted browser Back navigation during quiz');
       });
     } catch (_) {

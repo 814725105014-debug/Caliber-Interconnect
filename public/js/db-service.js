@@ -1,6 +1,6 @@
 /**
- * Unified Data & Authentication Service — Connected to Firebase (`unistring-tech-solution`)
- * Unistring Tech Solution Placement Drive Assessment
+ * Unified Data & Authentication Service — Connected to Firebase
+ * Caliber Interconnect Placement Drive Assessment
  */
 
 import {
@@ -13,20 +13,20 @@ import {
 import { DEFAULT_QUESTIONS } from './questions-data.js';
 
 const STORAGE_KEYS = {
-  SETTINGS: 'uts_portal_settings_v1',
-  QUESTIONS: 'uts_questions_bank_v1',
-  QUESTIONS_SLOT1: 'uts_questions_slot1_v1',
-  QUESTIONS_SLOT2: 'uts_questions_slot2_v1',
-  SUBMISSIONS: 'uts_submissions_v1',
-  CERTIFICATES: 'uts_certificates_v1',
-  ACTIVE_SESSIONS: 'uts_live_sessions_v1',
-  ADMIN_SESSION: 'uts_admin_auth_session_v1'
+  SETTINGS: 'ci_portal_settings_v1',
+  QUESTIONS: 'ci_questions_bank_v1',
+  QUESTIONS_SLOT1: 'ci_questions_slot1_v1',
+  QUESTIONS_SLOT2: 'ci_questions_slot2_v1',
+  SUBMISSIONS: 'ci_submissions_v1',
+  CERTIFICATES: 'ci_certificates_v1',
+  ACTIVE_SESSIONS: 'ci_live_sessions_v1',
+  ADMIN_SESSION: 'ci_admin_auth_session_v1'
 };
 
 let firebaseCtx = null;
 let initPromise = null;
 let firestoreCloudHealthy = true;
-const broadcast = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('uts_live_sync') : null;
+const broadcast = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ci_live_sync') : null;
 
 function notifyLocalChange(topic) {
   if (broadcast) {
@@ -289,7 +289,7 @@ export async function subscribeToPortalSettings(onSettings) {
 
 export function getLocalQuestions(slot = 1) {
   try {
-    const key = `uts_questions_slot${slot}_v1`;
+    const key = `ci_questions_slot${slot}_v1`;
     const raw = localStorage.getItem(key) || (Number(slot) === 1 ? localStorage.getItem(STORAGE_KEYS.QUESTIONS) : null);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -305,7 +305,7 @@ export async function loadQuestions(slot = null) {
     slot = Number(s.activeSlot || 1);
   }
   const slotDocId = `questions_slot${slot}`;
-  const localKey = `uts_questions_slot${slot}_v1`;
+  const localKey = `ci_questions_slot${slot}_v1`;
 
   const ctx = await initBackend();
   if (ctx.mode === 'firebase' && firestoreCloudHealthy) {
@@ -330,7 +330,7 @@ export async function loadQuestions(slot = null) {
 export async function saveQuestions(questionsArray, slot = 1) {
   const slotNum = Number(slot || 1);
   const slotDocId = `questions_slot${slotNum}`;
-  const localKey = `uts_questions_slot${slotNum}_v1`;
+  const localKey = `ci_questions_slot${slotNum}_v1`;
 
   localStorage.setItem(localKey, JSON.stringify(questionsArray));
   if (slotNum === 1) {
@@ -613,9 +613,9 @@ export async function upsertVerifiedCertificate(record) {
     workshop: String(
       record.workshop || 'Basics of Embedded Systems and Embedded Programming Language'
     ).trim(),
-    courseName: String(record.courseName || 'EMBEDX Workshop Quiz').trim(),
+    courseName: String(record.courseName || 'Caliber Interconnect Placement Assessment').trim(),
     conductedBy: String(
-      record.conductedBy || 'EMBEDX | Embedded Systems & Automation Club'
+      record.conductedBy || 'Caliber Interconnect'
     ).trim(),
     duration: String(record.duration || '1 Day').trim(),
     issueDate:

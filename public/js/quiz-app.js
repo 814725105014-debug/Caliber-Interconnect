@@ -1,5 +1,5 @@
 /**
- * Unistring Tech Solution Student Mobile-First Assessment Application
+ * Caliber Interconnect Student Mobile-First Assessment Application
  * Placement Drive Assessment
  */
 
@@ -18,9 +18,9 @@ import {
 import { renderProtectedQuestionCanvas } from './canvas-shield.js';
 import { ExamProctor } from './proctor.js';
 
-const ACTIVE_ATTEMPT_KEY = 'uts_student_active_attempt_v1';
+const ACTIVE_ATTEMPT_KEY = 'ci_student_active_attempt_v1';
 const FIXED_DEPARTMENT = 'Placement Drive';
-const FIXED_COLLEGE = 'Unistring Tech Solution';
+const FIXED_COLLEGE = 'Caliber Interconnect';
 
 let settings = null;
 let rawQuestions = [];
@@ -213,7 +213,7 @@ function applySettingsToLandingUI() {
   const slotCheck = isSlotUnlockedNow(currentSlot, settings);
   const isOverallOpen = settings.quizOpen !== false && slotCheck.unlocked;
 
-  const activeLogo = settings.logoUrl || window.__UTS_PRELOADED_LOGO__ || '/assets/uts-logo.png';
+  const activeLogo = settings.logoUrl || window.__CI_PRELOADED_LOGO__ || '/assets/caliber-logo.svg';
   const headerLogo = document.getElementById('portal-header-logo');
   if (headerLogo && headerLogo.src !== activeLogo && !headerLogo.src.endsWith(activeLogo)) {
     headerLogo.src = activeLogo;

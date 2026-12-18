@@ -1,9 +1,9 @@
 {
-  "name": "unistring-tech-solution-assessment",
+  "name": "caliber-interconnect-assessment",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mobile-first proctored assessment portal for Unistring Tech Solution placement drives",
+  "description": "Mobile-first proctored assessment portal for Caliber Interconnect placement drives",
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",

@@ -1,6 +1,6 @@
-# Unistring Tech Solution · Placement Drive Assessment Portal
+# Caliber Interconnect · Placement Drive Assessment Portal
 
-A modern, mobile-first, proctored online assessment web application built for **Unistring Tech Solution** placement drives. Powered by **Firebase Hosting + Cloud Firestore + Firebase Authentication**.
+A modern, mobile-first, proctored online assessment web application built for **Caliber Interconnect** placement drives. Powered by **Firebase Hosting + Cloud Firestore + Firebase Authentication**.
 
 ---
 
@@ -77,17 +77,17 @@ Alternatively, you can wrap them in a `"questions"` property:
 
 ## Firebase Configuration
 
-This portal is configured for the Firebase project `unistring-tech-solution`:
+To connect this portal to your own Firebase project, update `FIREBASE_CONFIG` in [`public/js/firebase-config.js`](public/js/firebase-config.js) and the default project ID in [`.firebaserc`](.firebaserc):
 
 ```javascript
-const firebaseConfig = {
-  apiKey: "AIzaSyDA7t71gpJu25Bqu5SsPHFoRPRoT2P6Jxw",
-  authDomain: "unistring-tech-solution.firebaseapp.com",
-  projectId: "unistring-tech-solution",
-  storageBucket: "unistring-tech-solution.firebasestorage.app",
-  messagingSenderId: "12508598977",
-  appId: "1:12508598977:web:ca6748e7f4b6cbc9233a40",
-  measurementId: "G-4SDKR132EE"
+export const FIREBASE_CONFIG = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "your-project-id.firebaseapp.com",
+  projectId: "your-project-id",
+  storageBucket: "your-project-id.firebasestorage.app",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId: "YOUR_APP_ID",
+  measurementId: "YOUR_MEASUREMENT_ID"
 };
 ```
 
@@ -104,5 +104,5 @@ Open [http://localhost:3000](http://localhost:3000) for the candidate portal, an
 npx firebase-tools login
 
 # Deploy Firestore rules & Hosting
-npx firebase-tools deploy --project unistring-tech-solution
+npx firebase-tools deploy --project <your-firebase-project-id>
 ```

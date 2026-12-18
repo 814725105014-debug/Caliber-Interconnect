@@ -1,5 +1,5 @@
 /**
- * Unistring Tech Solution - Coordinator Admin Console Logic
+ * Caliber Interconnect - Coordinator Admin Console Logic
  */
 
 import {
@@ -107,7 +107,7 @@ function showToast(msg, isError = false) {
 }
 
 function applyBrandingLogos(url) {
-  const activeUrl = url || '/assets/uts-logo.png';
+  const activeUrl = url || '/assets/caliber-logo.svg';
   const ids = [
     'login-header-logo',
     'login-showcase-logo',
@@ -272,7 +272,7 @@ function bindDashboardEvents() {
       e.preventDefault();
       const title = document.getElementById('drive-title').value.trim();
       const rawId = document.getElementById('drive-id').value.trim();
-      const driveId = rawId || `UTS-${Date.now().toString(36).toUpperCase()}`;
+      const driveId = rawId || `CI-${Date.now().toString(36).toUpperCase()}`;
       const slotsCount = Math.max(1, Number(document.getElementById('drive-slots').value || 2));
       const duration = Math.max(5, Number(document.getElementById('drive-duration').value || 45));
 
@@ -338,7 +338,7 @@ function bindDashboardEvents() {
   document.getElementById('btn-export-full-csv').addEventListener('click', () => {
     if (!allSubmissions.length) return showToast('No submissions to export yet.', true);
     const csv = buildDetailedResultsCsv(allSubmissions);
-    downloadTextFile(csv, `UTS_Placement_Results_All_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
+    downloadTextFile(csv, `Caliber_Interconnect_Placement_Results_All_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
   });
 
   // CSV Export — Slot 1 Only
@@ -346,7 +346,7 @@ function bindDashboardEvents() {
     const slot1Subs = allSubmissions.filter((s) => Number(s.slot || 1) === 1);
     if (!slot1Subs.length) return showToast('No Slot 1 submissions to export yet.', true);
     const csv = buildDetailedResultsCsv(slot1Subs);
-    downloadTextFile(csv, `UTS_Placement_Results_Slot1_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
+    downloadTextFile(csv, `Caliber_Interconnect_Placement_Results_Slot1_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
   });
 
   // CSV Export — Slot 2 Only
@@ -354,7 +354,7 @@ function bindDashboardEvents() {
     const slot2Subs = allSubmissions.filter((s) => Number(s.slot || 1) === 2);
     if (!slot2Subs.length) return showToast('No Slot 2 submissions to export yet.', true);
     const csv = buildDetailedResultsCsv(slot2Subs);
-    downloadTextFile(csv, `UTS_Placement_Results_Slot2_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
+    downloadTextFile(csv, `Caliber_Interconnect_Placement_Results_Slot2_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
   });
 
   // Settings Form (Tab 2)
@@ -405,9 +405,9 @@ function bindDashboardEvents() {
 
   // Reset default logo
   document.getElementById('btn-reset-default-logo').addEventListener('click', async () => {
-    settings = await savePortalSettings({ logoUrl: '/assets/uts-logo.png' });
-    applyBrandingLogos('/assets/uts-logo.png');
-    showToast('Restored default UTS logo.');
+    settings = await savePortalSettings({ logoUrl: '/assets/caliber-logo.svg' });
+    applyBrandingLogos('/assets/caliber-logo.svg');
+    showToast('Restored default Caliber Interconnect logo.');
   });
 
   // Question Bank Buttons (Tab 3)
@@ -581,7 +581,7 @@ function bindDashboardEvents() {
     }
     downloadTextFile(
       JSON.stringify(template, null, 2),
-      `uts_50_questions_template_slot${currentManagingSlot}.json`,
+      `ci_50_questions_template_slot${currentManagingSlot}.json`,
       'application/json;charset=utf-8'
     );
   });
@@ -593,7 +593,7 @@ function bindDashboardEvents() {
     }
     downloadTextFile(
       JSON.stringify(questions, null, 2),
-      `uts_questions_slot${currentManagingSlot}_export_${todayStamp()}.json`,
+      `ci_questions_slot${currentManagingSlot}_export_${todayStamp()}.json`,
       'application/json;charset=utf-8'
     );
   });
@@ -723,7 +723,7 @@ function populateSettingsForms() {
         const slotSubs = allSubmissions.filter((sub) => Number(sub.slot || 1) === s);
         if (!slotSubs.length) return showToast(`No Slot ${s} submissions to export yet.`, true);
         const csv = buildDetailedResultsCsv(slotSubs);
-        downloadTextFile(csv, `UTS_Placement_Results_Slot${s}_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
+        downloadTextFile(csv, `Caliber_Interconnect_Placement_Results_Slot${s}_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
       };
       dynExportContainer.appendChild(btn);
     }
@@ -790,7 +790,7 @@ function populateSettingsForms() {
     settings.resultVisibility || 'score_only';
 
   document.getElementById('cfg-quiz-title').value = settings.quizTitle || 'Placement Drive Assessment';
-  document.getElementById('cfg-conducted-by').value = settings.conductedBy || 'Unistring Tech Solution';
+  document.getElementById('cfg-conducted-by').value = settings.conductedBy || 'Caliber Interconnect';
   document.getElementById('cfg-duration').value = settings.durationMinutes ?? 45;
   const minSubEl = document.getElementById('cfg-min-submit');
   if (minSubEl) minSubEl.value = settings.minSubmissionMinutes ?? 0;
@@ -1146,7 +1146,7 @@ function openSubmissionModal(s) {
       <div><strong>Email:</strong> ${escapeHtml(s.email)}</div>
       <div><strong>Mobile:</strong> ${escapeHtml(s.phone || '-')}</div>
       <div><strong>Batch / Year:</strong> ${escapeHtml(s.year || '-')}</div>
-      <div><strong>Company:</strong> Unistring Tech Solution</div>
+      <div><strong>Company:</strong> Caliber Interconnect</div>
       <div><strong>Score:</strong> ${s.score}/${s.totalQuestions} (${s.percentage}%)</div>
       <div><strong>Submit Reason:</strong> ${escapeHtml(s.submitReason || 'Manual Submit')}</div>
     </div>

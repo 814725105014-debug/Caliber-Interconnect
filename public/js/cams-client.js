@@ -1,5 +1,5 @@
 /**
- * CAMS Client Stub — Unistring Tech Solution Placement Drive Assessment
+ * CAMS Client Stub — Caliber Interconnect Placement Drive Assessment
  * (Certificate automation features removed)
  */
 

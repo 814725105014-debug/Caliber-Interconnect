@@ -1,25 +1,25 @@
 /**
- * Firebase Configuration — Unistring Tech Solution Placement Drive Assessment
+ * Firebase Configuration — Caliber Interconnect Placement Drive Assessment
  */
 
 export const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyDA7t71gpJu25Bqu5SsPHFoRPRoT2P6Jxw",
-  authDomain: "unistring-tech-solution.firebaseapp.com",
-  projectId: "unistring-tech-solution",
-  storageBucket: "unistring-tech-solution.firebasestorage.app",
-  messagingSenderId: "12508598977",
-  appId: "1:12508598977:web:ca6748e7f4b6cbc9233a40",
-  measurementId: "G-4SDKR132EE"
+  apiKey: "AIzaSyCVpUPwmV9EuHj7ZQJxfj5dwTKZSLrZ7ko",
+  authDomain: "caliber-interconnect.firebaseapp.com",
+  projectId: "caliber-interconnect",
+  storageBucket: "caliber-interconnect.firebasestorage.app",
+  messagingSenderId: "751343840275",
+  appId: "1:751343840275:web:72ad077656d5da2e7363e6",
+  measurementId: "G-J3ZPENYQLP"
 };
 
-export const OFFICIAL_FIREBASE_VERIFY_URL = 'https://unistring-tech-solution.web.app/verify';
+export const OFFICIAL_FIREBASE_VERIFY_URL = `https://${FIREBASE_CONFIG.projectId}.web.app/verify`;
 
 /**
  * Checks whether an admin runtime override exists, otherwise returns live FIREBASE_CONFIG.
  */
 export function getEffectiveFirebaseConfig() {
   try {
-    const saved = localStorage.getItem('uts_firebase_config_override');
+    const saved = localStorage.getItem('ci_firebase_config_override');
     if (saved) {
       const parsed = JSON.parse(saved);
       if (parsed && parsed.apiKey && !String(parsed.apiKey).startsWith('REPLACE_WITH_')) {
@@ -51,8 +51,7 @@ export const ADMIN_ACCESS = Object.freeze({
   allowedEmails: [
     '814725105050@trp.srmtrichy.edu.in',
     '814725105014@trp.srmtrichy.edu.in',
-    'admin@unistring.com',
-    'admin@unistringtech.com'
+    'admin@caliberinterconnect.com'
   ],
   allowedEmail: '814725105050@trp.srmtrichy.edu.in',
   allowedPasswordHashes: [
@@ -75,14 +74,14 @@ export const DEFAULT_PORTAL_SETTINGS = {
   slot2UnlockAt: '', // ISO datetime string or empty
   slotStatusMap: { "1": true, "2": false }, // map of slot -> boolean open/closed
   slotUnlockMap: {}, // map of slot -> ISO datetime unlock
-  assessmentId: 'default', // unique assessment drive id e.g. UTS-ASSESS-2026-1
+  assessmentId: 'default', // unique assessment drive id e.g. CI-ASSESS-2026-1
   assessmentDrives: [], // list of created drives [{ id, title, createdAt, active }]
   quizTitle: 'Placement Drive Assessment',
-  workshopName: 'Unistring Placement Assessment',
+  workshopName: 'Caliber Interconnect Placement Assessment',
   courseDuration: 'Placement Drive',
-  conductedBy: 'Unistring Tech Solution',
-  organizationName: 'Unistring Tech Solution',
-  logoUrl: '/assets/uts-logo.png',
+  conductedBy: 'Caliber Interconnect',
+  organizationName: 'Caliber Interconnect',
+  logoUrl: '/assets/caliber-logo.svg',
   durationMinutes: 30,
   minSubmissionMinutes: 0,
   maxWarnings: 2,
