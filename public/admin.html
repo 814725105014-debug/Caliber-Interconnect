@@ -443,6 +443,11 @@
               <input type="number" id="cfg-grace-sec" min="5" max="60" required />
               <span class="field-hint">Default: 20 seconds timer to return or auto-submit.</span>
             </div>
+            <div class="field">
+              <label for="cfg-submit-countdown">Submit Button Countdown (Seconds)</label>
+              <input type="number" id="cfg-submit-countdown" min="0" max="60" step="1" placeholder="5" />
+              <span class="field-hint">When a candidate opens the submit confirmation, the button counts down and then submits automatically. 0 = no auto-submit.</span>
+            </div>
           </div>
 
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px; margin-top:18px;">

@@ -11,6 +11,7 @@ A modern, mobile-first, proctored online assessment web application built for **
 - **Candidate Registration**: Captures full name, email, candidate ID, mobile number, and qualification/batch.
 - **Deterministic Seeded Shuffling**: Shuffles question sequence and MCQ options per candidate while preserving order across page refreshes.
 - **Real-Time Timer & Palette**: Sticky progress bar, remaining time countdown, and question navigator.
+- **Submit Countdown**: The final confirmation button counts down (default 5 s) and auto-submits at zero; "Keep Checking" cancels. Configurable 0–60 s from the admin Settings tab.
 
 ### 2. Multi-Layer Anti-Cheat Proctoring
 - **HiDPI Protected Canvas**: Questions are rendered onto a non-selectable HTML5 `<canvas>` with a diagonal watermark stamp containing the candidate's ID to prevent DOM inspection, screenshot scraping, and Circle-to-Search.

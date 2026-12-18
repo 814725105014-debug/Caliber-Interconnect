@@ -564,6 +564,10 @@ function bindDashboardEvents() {
       examAccessCode: document.getElementById('cfg-hall-pin').value.trim(),
       maxWarnings: Math.max(0, Number(document.getElementById('cfg-max-warnings').value ?? 2)),
       returnGraceSeconds: Math.max(5, Number(document.getElementById('cfg-grace-sec').value ?? 20)),
+      submitCountdownSeconds: Math.min(
+        60,
+        Math.max(0, Number(document.getElementById('cfg-submit-countdown')?.value ?? 5))
+      ),
       shuffleQuestions: document.getElementById('cfg-shuffle-q').checked,
       shuffleOptions: document.getElementById('cfg-shuffle-opt').checked,
       requireFullscreen: document.getElementById('cfg-fullscreen').checked,
@@ -1114,6 +1118,8 @@ function populateSettingsForms() {
   document.getElementById('cfg-hall-pin').value = settings.examAccessCode || '';
   document.getElementById('cfg-max-warnings').value = settings.maxWarnings ?? 2;
   document.getElementById('cfg-grace-sec').value = settings.returnGraceSeconds ?? 20;
+  const submitCountdownEl = document.getElementById('cfg-submit-countdown');
+  if (submitCountdownEl) submitCountdownEl.value = settings.submitCountdownSeconds ?? 5;
 
   document.getElementById('cfg-shuffle-q').checked = settings.shuffleQuestions !== false;
   document.getElementById('cfg-shuffle-opt').checked = settings.shuffleOptions !== false;

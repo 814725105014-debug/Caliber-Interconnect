@@ -86,6 +86,7 @@ export const DEFAULT_PORTAL_SETTINGS = {
   minSubmissionMinutes: 0,
   maxWarnings: 2,
   returnGraceSeconds: 20,
+  submitCountdownSeconds: 5, // auto-submit countdown on the confirmation button (0 = off)
   shuffleQuestions: true,
   shuffleOptions: true,
   requireFullscreen: true,

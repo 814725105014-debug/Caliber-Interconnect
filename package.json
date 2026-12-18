@@ -15,7 +15,8 @@
     "publish": "bash deploy.sh all",
     "deploy:hosting": "npx firebase-tools deploy --only hosting",
     "deploy:rules": "npx firebase-tools deploy --only firestore:rules,firestore:indexes",
-    "test:admin": "node tests/admin-console.test.mjs"
+    "test:admin": "node tests/admin-console.test.mjs",
+    "test": "node tests/submit-countdown.test.mjs && node tests/curtain-contrast.test.mjs && node tests/admin-console.test.mjs"
   },
   "devDependencies": {
     "jsdom": "^25.0.1"

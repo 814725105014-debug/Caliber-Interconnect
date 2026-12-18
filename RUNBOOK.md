@@ -50,7 +50,13 @@ Accepted answer shapes for each question (any one of these):
 ## 3. Configure the assessment
 
 **Settings** tab → title, duration, max warnings (2), return grace (20 s),
-access code/PIN, shuffle options, fullscreen + canvas shield → **Save**.
+**submit button countdown (5 s)**, access code/PIN, shuffle options, fullscreen +
+canvas shield → **Save**.
+
+Submit countdown behaviour: when a candidate presses *Finish & Submit*, the
+confirmation button counts `Yes, Submit (5)` → `(4)` → … and auto-submits at
+zero. **Keep Checking** cancels it instantly. Set it to `0` to disable the
+auto-submit and require an explicit click.
 
 **Overview** tab → create/activate the drive → set the slot **OPEN**.
 
@@ -79,3 +85,5 @@ page and the console immediately.
 | Red "Cloud sync is blocked" banner | Firestore rejected the write (`permission-denied`) → fix the session as above |
 | Upload error listing problems | Fix those rows in the JSON; nothing was imported |
 | Login fails with "No Firebase account exists" | Create the user in Authentication → Users |
+| Submit button countdown too short/long | Settings → Submit Button Countdown (0–60 s, 0 = off) |
+| Security-warning screen hard to read | Fixed: the warning card is now a forced high-contrast white panel (min 6.4:1 text contrast) that ignores browser dark-mode overrides |

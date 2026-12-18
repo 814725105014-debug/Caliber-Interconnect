@@ -16,6 +16,11 @@ import {
 } from './db-service.js';
 import { renderProtectedQuestionCanvas } from './canvas-shield.js';
 import { ExamProctor } from './proctor.js';
+import {
+  DEFAULT_SUBMIT_COUNTDOWN_SECONDS,
+  normalizeSubmitCountdown,
+  startSubmitCountdown
+} from './submit-countdown.js';
 
 const ACTIVE_ATTEMPT_KEY = 'ci_sandbox_preview_attempt_v1';
 const FIXED_DEPARTMENT = 'Sandbox Test';
@@ -27,6 +32,8 @@ let preparedQuestions = [];
 let candidate = null;
 let attemptState = null;
 let proctor = null;
+let cancelSubmitCountdown = null;
+let isSubmitCountdownRunning = false;
 let quizTimerInterval = null;
 let heartbeatInterval = null;
 
@@ -517,9 +524,11 @@ function bindUIEvents() {
   });
 
   document.getElementById('btn-cancel-submit').addEventListener('click', () => {
+    stopSubmitCountdown();
     document.getElementById('submit-confirm-modal').classList.add('hidden');
   });
   document.getElementById('btn-confirm-submit').addEventListener('click', () => {
+    if (isSubmitCountdownRunning) stopSubmitCountdown();
     if (!canSubmitAssessment()) {
       document.getElementById('submit-confirm-modal').classList.add('hidden');
       notifySubmissionTimerRemaining();
@@ -735,6 +744,8 @@ function showWarningCurtainUI(warningsUsed, maxWarnings, reason, remainingSecond
   document.getElementById('warning-reason-text').textContent = reason;
   document.getElementById('warning-countdown-num').textContent = String(remainingSeconds);
   document.getElementById('warning-grace-label').textContent = `${settings.returnGraceSeconds ?? 20}s`;
+  const maxLabel = document.getElementById('warning-max-label');
+  if (maxLabel) maxLabel.textContent = String(maxWarnings);
   document.body.classList.add('security-curtain-active');
 }
 
@@ -1099,6 +1110,77 @@ function renderDesktopPaletteSidebar() {
   if (elNV) elNV.textContent = String(countNotVisited);
 }
 
+function getSubmitCountdownSeconds() {
+  const configured = settings?.submitCountdownSeconds;
+  if (configured === undefined || configured === null || configured === '') {
+    return DEFAULT_SUBMIT_COUNTDOWN_SECONDS;
+  }
+  return normalizeSubmitCountdown(configured);
+}
+
+/** Stops any running submit countdown and restores the confirmation buttons. */
+function stopSubmitCountdown() {
+  if (typeof cancelSubmitCountdown === 'function') {
+    try {
+      cancelSubmitCountdown();
+    } catch (_) {}
+  }
+  cancelSubmitCountdown = null;
+  isSubmitCountdownRunning = false;
+
+  const confirmBtn = document.getElementById('btn-confirm-submit');
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Yes, Submit';
+  }
+  const hint = document.getElementById('submit-countdown-hint');
+  if (hint) {
+    hint.classList.add('hidden');
+    hint.textContent = '';
+  }
+}
+
+/** Live countdown on the confirmation button; auto-submits at zero. */
+function startSubmitConfirmationCountdown() {
+  stopSubmitCountdown();
+
+  const seconds = getSubmitCountdownSeconds();
+  const confirmBtn = document.getElementById('btn-confirm-submit');
+  const hint = document.getElementById('submit-countdown-hint');
+
+  if (!confirmBtn) return;
+  if (seconds <= 0) return;
+
+  isSubmitCountdownRunning = true;
+  if (hint) hint.classList.remove('hidden');
+
+  cancelSubmitCountdown = startSubmitCountdown({
+    seconds,
+    onTick: (remaining) => {
+      if (remaining > 0) {
+        confirmBtn.textContent = `Yes, Submit (${remaining})`;
+        confirmBtn.disabled = false;
+        if (hint) hint.textContent = `Auto-submitting in ${remaining}s — press “Keep Checking” to cancel.`;
+        return;
+      }
+      confirmBtn.textContent = 'Submitting…';
+      confirmBtn.disabled = true;
+      if (hint) hint.textContent = 'Submitting your assessment…';
+    },
+    onComplete: () => {
+      isSubmitCountdownRunning = false;
+      if (!canSubmitAssessment()) {
+        stopSubmitCountdown();
+        document.getElementById('submit-confirm-modal').classList.add('hidden');
+        notifySubmissionTimerRemaining();
+        return;
+      }
+      document.getElementById('submit-confirm-modal').classList.add('hidden');
+      finalizeQuizSubmission('Manual Submit', false);
+    }
+  });
+}
+
 function openSubmitConfirmation() {
   const answered = Object.keys(attemptState.answers).length;
   const total = preparedQuestions.length;
@@ -1108,6 +1190,7 @@ function openSubmitConfirmation() {
       ? `Great job! You have answered all ${total} questions. Ready to submit?`
       : `You have answered ${answered} of ${total} questions (${unanswered} unanswered). Once submitted, you cannot re-enter.`;
   document.getElementById('submit-confirm-modal').classList.remove('hidden');
+  startSubmitConfirmationCountdown();
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1119,6 +1202,7 @@ let isSubmittingNow = false;
 async function finalizeQuizSubmission(submitReason = 'Manual Submit', isAutoSubmitted = false) {
   if (isSubmittingNow || !attemptState) return;
   isSubmittingNow = true;
+  stopSubmitCountdown();
 
   if (proctor) proctor.stop();
   if (quizTimerInterval) clearInterval(quizTimerInterval);
