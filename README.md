@@ -31,6 +31,11 @@ A modern, mobile-first, proctored online assessment web application built for **
 
 ---
 
+## Operating a drive
+
+See **[RUNBOOK.md](RUNBOOK.md)** for the 10-minute operator checklist: deploy →
+load questions → configure → open the slot → export results.
+
 ## JSON Question Format
 
 You can upload questions to the assessment bank using a `.json` file. Supported format:

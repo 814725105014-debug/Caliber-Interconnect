@@ -5,6 +5,7 @@
 import {
   allowStudentRetake,
   getActiveAdminSession,
+  getSyncState,
   getBackendStatus,
   loadPortalSettings,
   loadQuestions,
@@ -32,15 +33,47 @@ const dashView = document.getElementById('admin-dashboard-view');
 /* Startup & Auth Gate                                                        */
 /* -------------------------------------------------------------------------- */
 
-async function initAdmin() {
-  bindLoginEvents();
-  bindDashboardEvents();
+/** Attaches a listener without exploding when an element is absent. */
+function on(id, event, handler) {
+  const el = document.getElementById(id);
+  if (!el) {
+    console.warn(`[admin] element #${id} not found — skipped '${event}' binding`);
+    return null;
+  }
+  el.addEventListener(event, handler);
+  return el;
+}
 
-  const session = await getActiveAdminSession();
-  if (session) {
-    await enterDashboard(session);
-  } else {
+async function initAdmin() {
+  // A single missing element must never take the whole console down: guard each
+  // binding group so the auth gate below always runs.
+  try {
+    bindLoginEvents();
+  } catch (err) {
+    console.error('[admin] login bindings failed:', err);
+  }
+  try {
+    bindDashboardEvents();
+  } catch (err) {
+    console.error('[admin] dashboard bindings failed:', err);
+    showToast('Some dashboard controls failed to initialise. Reload with Ctrl+F5.', true);
+  }
+
+  try {
+    const session = await getActiveAdminSession();
+    if (session) {
+      await enterDashboard(session);
+    } else {
+      showLoginView();
+    }
+  } catch (err) {
+    console.error('[admin] startup failed:', err);
     showLoginView();
+    const errEl = document.getElementById('admin-login-error');
+    if (errEl) {
+      errEl.textContent = 'Could not restore the admin session. Please sign in again.';
+      errEl.classList.remove('hidden');
+    }
   }
 }
 
@@ -58,8 +91,10 @@ function showLoginView() {
 }
 
 async function enterDashboard(session) {
+  currentSessionMode = session?.mode || 'local';
   loginView.classList.add('hidden');
   dashView.classList.remove('hidden');
+  updateCloudBanner(getSyncState());
 
   const backend = await getBackendStatus();
   const modeLabel =
@@ -89,6 +124,8 @@ async function enterDashboard(session) {
 
   if (unsubData) unsubData();
   unsubData = await subscribeToAdminData(({ submissions, activeSessions }) => {
+    cloudBannerState = getSyncState();
+    updateCloudBanner(cloudBannerState);
     allSubmissions = submissions || [];
     liveSessions = activeSessions || [];
     renderKPIs();
@@ -106,8 +143,167 @@ function showToast(msg, isError = false) {
   el._timer = setTimeout(() => el.classList.add('hidden'), 4500);
 }
 
+let currentSessionMode = 'local';
+let cloudBannerState = null;
+
+/**
+ * Shows a persistent banner whenever the console is not writing to Cloud
+ * Firestore, so a coordinator never assumes a local-only save reached students.
+ */
+function updateCloudBanner(explicitState) {
+  const dash = document.getElementById('admin-dashboard-view');
+  if (!dash) return;
+
+  let banner = document.getElementById('cloud-sync-banner');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'cloud-sync-banner';
+    banner.style.cssText =
+      'display:none;margin:0 0 14px;padding:11px 14px;border-radius:10px;font-size:13px;font-weight:600;line-height:1.5;';
+    dash.insertBefore(banner, dash.firstChild);
+  }
+
+  const state = explicitState || cloudBannerState || {};
+  const cloudError = state.cloudError || null;
+  const blocked = Boolean(state.cloudBlocked);
+  const isCloudSession = currentSessionMode === 'firebase';
+
+  let tone = null;
+  let message = '';
+
+  if (blocked) {
+    tone = 'error';
+    message =
+      'Cloud sync is blocked. Cloud Firestore rejected the last save (' +
+      escapeHtml(cloudError) +
+      '). This admin session has no Firebase identity — sign out and sign in with a Firebase Auth account (Email/Password) so questions, settings and results reach every candidate.';
+  } else if (!isCloudSession) {
+    tone = 'warn';
+    message =
+      'Local-only session. You are signed in with the master coordinator password, so changes are saved in this browser only and students will not see them. Use a Firebase Auth admin account (Email/Password) to publish to all devices.';
+  } else if (cloudError) {
+    tone = 'warn';
+    message =
+      'Cloud save warning (' +
+      escapeHtml(cloudError) +
+      '). Changes are kept locally and will sync as soon as the connection recovers.';
+  }
+
+  if (!tone) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  const palette =
+    tone === 'error'
+      ? { bg: '#fef2f2', border: '#fca5a5', color: '#991b1b' }
+      : { bg: '#fffbeb', border: '#fcd34d', color: '#92400e' };
+
+  banner.style.display = 'block';
+  banner.style.background = palette.bg;
+  banner.style.border = `1px solid ${palette.border}`;
+  banner.style.color = palette.color;
+  banner.innerHTML = (tone === 'error' ? '⛔ ' : '⚠️ ') + message;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('ci-cloud-status', (e) => {
+    cloudBannerState = e.detail || {};
+    updateCloudBanner(cloudBannerState);
+  });
+}
+
+const DEFAULT_LOGO_URL = '/assets/caliber-logo.svg';
+const MAX_LOGO_DATA_URL_BYTES = 400_000; // Firestore documents are capped at ~1 MiB
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => resolve(String(ev.target.result || ''));
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const timer = setTimeout(() => reject(new Error('Image decode timed out.')), 4000);
+    img.onload = () => {
+      clearTimeout(timer);
+      resolve(img);
+    };
+    img.onerror = () => {
+      clearTimeout(timer);
+      reject(new Error('This image could not be decoded. Try a PNG or JPG.'));
+    };
+    img.src = src;
+  });
+}
+
+/**
+ * Logos are stored inside the portal settings document, so they must stay small.
+ * Anything large is downscaled and re-encoded before it is saved; otherwise the
+ * Firestore write silently exceeded the 1 MiB document limit and the logo
+ * appeared to change but never reached candidates.
+ */
+async function prepareLogoDataUrl(file) {
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('That image is larger than 5 MB. Please upload a smaller logo (under 1 MB is ideal).');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const isSvg = String(file.type || '').includes('svg');
+
+  if (isSvg) {
+    if (rawDataUrl.length > MAX_LOGO_DATA_URL_BYTES) {
+      throw new Error('That SVG is too large to store. Please simplify it or upload a PNG instead.');
+    }
+    return rawDataUrl;
+  }
+
+  let img = null;
+  try {
+    img = await loadImageElement(rawDataUrl);
+  } catch (_) {
+    img = null;
+  }
+
+  if (!img || !img.width || !img.height) {
+    if (rawDataUrl.length > MAX_LOGO_DATA_URL_BYTES) {
+      throw new Error('That image is too large to store. Please upload a smaller logo.');
+    }
+    return rawDataUrl;
+  }
+
+  const maxSide = 360;
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+
+  if (scale === 1 && rawDataUrl.length <= 120_000) {
+    return rawDataUrl;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  const wantsTransparency = /png|webp|svg/i.test(String(file.type || ''));
+  const encoded = wantsTransparency
+    ? canvas.toDataURL('image/png')
+    : canvas.toDataURL('image/jpeg', 0.9);
+
+  if (encoded.length > MAX_LOGO_DATA_URL_BYTES) {
+    const smaller = canvas.toDataURL('image/jpeg', 0.75);
+    if (smaller.length <= MAX_LOGO_DATA_URL_BYTES) return smaller;
+    throw new Error('That image is still too large after resizing. Please upload a simpler logo.');
+  }
+  return encoded;
+}
+
 function applyBrandingLogos(url) {
-  const activeUrl = url || '/assets/caliber-logo.svg';
+  const activeUrl = url || DEFAULT_LOGO_URL;
   const ids = [
     'login-header-logo',
     'login-showcase-logo',
@@ -341,8 +537,8 @@ function bindDashboardEvents() {
     downloadTextFile(csv, `Caliber_Interconnect_Placement_Results_All_${todayStamp()}.csv`, 'text/csv;charset=utf-8');
   });
 
-  // CSV Export — Slot 1 Only
-  document.getElementById('btn-export-slot1-csv').addEventListener('click', () => {
+  // CSV Export — Slot 1 Only (optional buttons; dynamic slot buttons cover the rest)
+  on('btn-export-slot1-csv', 'click', () => {
     const slot1Subs = allSubmissions.filter((s) => Number(s.slot || 1) === 1);
     if (!slot1Subs.length) return showToast('No Slot 1 submissions to export yet.', true);
     const csv = buildDetailedResultsCsv(slot1Subs);
@@ -350,7 +546,7 @@ function bindDashboardEvents() {
   });
 
   // CSV Export — Slot 2 Only
-  document.getElementById('btn-export-slot2-csv').addEventListener('click', () => {
+  on('btn-export-slot2-csv', 'click', () => {
     const slot2Subs = allSubmissions.filter((s) => Number(s.slot || 1) === 2);
     if (!slot2Subs.length) return showToast('No Slot 2 submissions to export yet.', true);
     const csv = buildDetailedResultsCsv(slot2Subs);
@@ -380,34 +576,46 @@ function bindDashboardEvents() {
 
   // Logo file upload
   const logoInput = document.getElementById('logo-file-input');
-  logoInput.addEventListener('change', (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
+  if (logoInput) {
+    logoInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      showToast('Please select a valid image file (PNG, JPG, SVG, WebP).', true);
-      return;
-    }
+      const preview = document.getElementById('admin-logo-preview');
+      const previousSrc = preview ? preview.src : null;
 
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-      const dataUrl = ev.target.result;
-      settings = await savePortalSettings({ logoUrl: dataUrl });
-      applyBrandingLogos(dataUrl);
-      showToast('Company logo updated successfully!');
-    };
-    reader.onerror = () => {
-      showToast('Failed to read image file.', true);
-    };
-    reader.readAsDataURL(file);
-    logoInput.value = '';
-  });
+      try {
+        if (!String(file.type || '').startsWith('image/')) {
+          throw new Error('Please choose a PNG, JPG, WebP or SVG image.');
+        }
+        showToast(`Processing ${file.name}…`);
+        if (preview) preview.style.opacity = '0.45';
+
+        const dataUrl = await prepareLogoDataUrl(file);
+        settings = await savePortalSettings({ logoUrl: dataUrl });
+        applyBrandingLogos(dataUrl);
+
+        const state = getSyncState();
+        if (state.cloudBlocked) {
+          showToast('Logo saved on this device only — cloud sync is blocked (see the banner).', true);
+        } else {
+          showToast('Company logo updated — candidates will see it immediately.');
+        }
+      } catch (err) {
+        if (preview && previousSrc) preview.src = previousSrc;
+        showToast(err?.message || 'Failed to update the logo.', true);
+      } finally {
+        if (preview) preview.style.opacity = '';
+        logoInput.value = '';
+      }
+    });
+  }
 
   // Reset default logo
-  document.getElementById('btn-reset-default-logo').addEventListener('click', async () => {
-    settings = await savePortalSettings({ logoUrl: '/assets/caliber-logo.svg' });
-    applyBrandingLogos('/assets/caliber-logo.svg');
-    showToast('Restored default Caliber Interconnect logo.');
+  on('btn-reset-default-logo', 'click', async () => {
+    settings = await savePortalSettings({ logoUrl: DEFAULT_LOGO_URL });
+    applyBrandingLogos(DEFAULT_LOGO_URL);
+    showToast('Restored the default Caliber Interconnect logo.');
   });
 
   // Question Bank Buttons (Tab 3)
@@ -431,127 +639,48 @@ function bindDashboardEvents() {
 
     try {
       const text = await file.text();
+
       let parsed;
       try {
         parsed = JSON.parse(text);
       } catch (parseErr) {
-        throw new Error(`Invalid JSON syntax in file: ${parseErr.message}`);
+        throw new Error(`Invalid JSON syntax — ${parseErr.message}`);
       }
 
-      let rawList = [];
-      if (Array.isArray(parsed)) {
-        rawList = parsed;
-      } else if (parsed && Array.isArray(parsed.questions)) {
-        rawList = parsed.questions;
-      } else if (parsed && Array.isArray(parsed.items)) {
-        rawList = parsed.items;
-      } else if (parsed && Array.isArray(parsed.data)) {
-        rawList = parsed.data;
-      } else if (parsed && typeof parsed === 'object') {
-        const firstArrayProp = Object.values(parsed).find((val) => Array.isArray(val));
-        if (firstArrayProp) rawList = firstArrayProp;
+      const rawList = extractQuestionArray(parsed);
+      if (!rawList.length) {
+        throw new Error(
+          'No questions found in this file. Expected an array of questions, or an object with a "questions" array.'
+        );
       }
 
-      if (!rawList || !rawList.length) {
-        throw new Error('No questions found in JSON file. Expected an array of question objects or an object with a "questions" array.');
+      const normalized = normalizeImportedQuestions(rawList, currentManagingSlot);
+
+      if (questions.length) {
+        const replace = confirm(
+          `Slot ${currentManagingSlot} already has ${questions.length} question(s).\n\n` +
+            `OK = replace them with the ${normalized.length} question(s) from this file.\n` +
+            `Cancel = keep the existing questions (nothing is uploaded).`
+        );
+        if (!replace) {
+          showToast('Upload cancelled — existing questions kept.');
+          return;
+        }
       }
 
-      const normalized = rawList.map((q, idx) => {
-        // 1. Flexible Question Text: question | text | q | title | prompt
-        const questionText = String(
-          q.question || q.text || q.q || q.title || q.prompt || ''
-        ).trim();
-
-        if (!questionText) {
-          throw new Error(`Question #${idx + 1} is missing a question text string.`);
-        }
-
-        // 2. Flexible Options Array: options | choices | answers
-        let rawOpts = q.options || q.choices || q.answers;
-        let opts = [];
-
-        if (Array.isArray(rawOpts)) {
-          opts = rawOpts.map((opt) => String(opt ?? '').trim());
-        } else if (typeof rawOpts === 'object' && rawOpts !== null) {
-          // If options is an object like { A: "...", B: "..." } or { "0": "...", "1": "..." }
-          opts = Object.values(rawOpts).map((opt) => String(opt ?? '').trim());
-        } else if (q.type === 'tf' || q.type === 'true_false' || q.type === 'boolean') {
-          opts = ['True', 'False'];
-        }
-
-        if (opts.length < 2) {
-          throw new Error(`Question #${idx + 1} ("${questionText.slice(0, 35)}...") must have at least 2 options.`);
-        }
-
-        // 3. Flexible Correct Answer Mapping:
-        // Handles: 0-based index (0-3), 1-based index (1-4), letter ("A"-"D", "a"-"d"), or exact option text
-        let correctIdx = 0;
-        const rawAns = q.correctAnswer ?? q.correctIndex ?? q.correctOption ?? q.answer ?? q.correct;
-
-        if (typeof rawAns === 'number') {
-          if (rawAns >= 0 && rawAns < opts.length) {
-            correctIdx = rawAns;
-          } else if (rawAns >= 1 && rawAns <= opts.length) {
-            correctIdx = rawAns - 1;
-          } else {
-            correctIdx = 0;
-          }
-        } else if (typeof rawAns === 'string') {
-          const trimmedAns = rawAns.trim();
-          const upperAns = trimmedAns.toUpperCase();
-
-          // Check if it's a numeric string like "0", "1", "2"
-          const parsedNum = parseInt(trimmedAns, 10);
-          if (!isNaN(parsedNum) && String(parsedNum) === trimmedAns) {
-            if (parsedNum >= 0 && parsedNum < opts.length) {
-              correctIdx = parsedNum;
-            } else if (parsedNum >= 1 && parsedNum <= opts.length) {
-              correctIdx = parsedNum - 1;
-            }
-          } else if (['A', 'B', 'C', 'D', 'E', 'F'].includes(upperAns)) {
-            // Check letter format A-F
-            const letterIdx = upperAns.charCodeAt(0) - 65;
-            if (letterIdx >= 0 && letterIdx < opts.length) {
-              correctIdx = letterIdx;
-            }
-          } else {
-            // Check exact text match or case-insensitive match against options
-            const exactIdx = opts.findIndex((o) => o.toLowerCase() === trimmedAns.toLowerCase());
-            if (exactIdx >= 0) {
-              correctIdx = exactIdx;
-            } else {
-              correctIdx = 0;
-            }
-          }
-        }
-
-        // 4. Metadata: category / topic, difficulty / level, type, sequential question ID
-        const category = String(q.category || q.topic || 'General').trim();
-        const difficulty = String(q.difficulty || q.level || 'BASICS').trim().toUpperCase();
-        const qType = (q.type === 'tf' || opts.length === 2) ? 'tf' : 'mcq';
-        const qNum = `Q${idx + 1}`;
-
-        return {
-          id: q.id || qNum || `${currentManagingSlot}_${idx + 1}`,
-          questionNumber: qNum,
-          slot: currentManagingSlot,
-          category,
-          difficulty,
-          type: qType,
-          question: questionText,
-          options: opts,
-          correctIndex: correctIdx,
-          explanation: String(q.explanation || '').trim()
-        };
-      });
-
-      // Update state and write to Cloud Firestore
+      await saveQuestions(normalized, currentManagingSlot);
       questions = normalized;
-      await saveQuestions(questions, currentManagingSlot);
-
-      // Immediately refresh Question Bank UI
       await refreshQuestionsSlotView();
-      showToast(`Successfully imported ${normalized.length} questions into Slot ${currentManagingSlot}!`);
+
+      const state = getSyncState();
+      if (state.cloudBlocked) {
+        showToast(
+          `Imported ${normalized.length} questions — but cloud sync is blocked, so they exist on this device only.`,
+          true
+        );
+      } else {
+        showToast(`Imported ${normalized.length} questions into Slot ${currentManagingSlot}.`);
+      }
     } catch (err) {
       console.error('Question Bank JSON Import Error:', err);
       showToast(`Upload failed: ${err.message}`, true);
@@ -561,33 +690,56 @@ function bindDashboardEvents() {
   });
 
   // Download JSON Template
-  document.getElementById('btn-download-json-template').addEventListener('click', () => {
-    const template = [];
-    for (let i = 1; i <= 50; i++) {
-      template.push({
-        id: i,
-        category: i <= 25 ? 'Technical Aptitude' : 'Core Engineering',
-        type: 'mcq',
-        question: `Question ${i}: Enter your question text here?`,
-        options: [
-          'Option A (Correct Answer)',
-          'Option B',
-          'Option C',
-          'Option D'
-        ],
-        correctIndex: 0,
-        explanation: 'Detailed explanation for this question.'
-      });
-    }
+  on('btn-download-json-template', 'click', () => {
+    const template = {
+      _readme: [
+        'Caliber Interconnect · question bank template',
+        'Fill in the "questions" array, then upload this file from Admin → Question Bank.',
+        'question / options / correctIndex are required. correctIndex is 0-based (A=0, B=1, C=2, D=3).',
+        'You may also use "correctAnswer" with a letter ("A"), a 1-based number (1), or the exact option text.',
+        'type: "mcq" (default) or "tf" for True/False. category and explanation are optional.'
+      ].join(' '),
+      questions: [
+        {
+          id: 1,
+          category: 'Technical Aptitude',
+          type: 'mcq',
+          question: 'Which HTTP status code means the resource was not found?',
+          options: ['200 OK', '301 Moved Permanently', '404 Not Found', '500 Internal Server Error'],
+          correctIndex: 2,
+          explanation: '404 indicates the server cannot find the requested resource.'
+        },
+        {
+          id: 2,
+          category: 'Logical Reasoning',
+          type: 'tf',
+          question: 'A primary key in a relational table must be unique.',
+          options: ['True', 'False'],
+          correctIndex: 0,
+          explanation: 'Primary keys uniquely identify each row.'
+        },
+        {
+          id: 3,
+          category: 'Core Engineering',
+          type: 'mcq',
+          question: 'What is the SI unit of electrical resistance?',
+          options: ['Volt', 'Ampere', 'Ohm', 'Watt'],
+          correctAnswer: 'C',
+          explanation: 'Resistance is measured in ohms (Ω).'
+        }
+      ]
+    };
+
     downloadTextFile(
       JSON.stringify(template, null, 2),
-      `ci_50_questions_template_slot${currentManagingSlot}.json`,
+      `caliber_questions_template_slot${currentManagingSlot}.json`,
       'application/json;charset=utf-8'
     );
+    showToast('Template downloaded — fill in the questions array and upload it back.');
   });
 
   // Export current questions JSON
-  document.getElementById('btn-export-json').addEventListener('click', () => {
+  on('btn-export-json', 'click', () => {
     if (!questions || !questions.length) {
       return showToast(`No questions in Slot ${currentManagingSlot} to export.`, true);
     }
@@ -616,6 +768,171 @@ function bindDashboardEvents() {
 /* -------------------------------------------------------------------------- */
 /* Populate Forms & Render KPIs / Tables                                      */
 /* -------------------------------------------------------------------------- */
+
+/* -------------------------------------------------------------------------- */
+/* Question JSON import helpers                                               */
+/* -------------------------------------------------------------------------- */
+
+/** Accepts an array, { questions }, { items }, { data } or the first array value. */
+function extractQuestionArray(parsed) {
+  if (Array.isArray(parsed)) return parsed;
+  if (!parsed || typeof parsed !== 'object') return [];
+
+  for (const key of ['questions', 'items', 'data', 'bank', 'questionBank', 'question_bank']) {
+    if (Array.isArray(parsed[key])) return parsed[key];
+  }
+  const firstArray = Object.values(parsed).find((value) => Array.isArray(value));
+  return Array.isArray(firstArray) ? firstArray : [];
+}
+
+/** Maps an answer of any common shape onto a 0-based option index. */
+function resolveCorrectIndex(rawAnswer, options) {
+  const optionCount = options.length;
+  const fallback = 0;
+
+  if (rawAnswer === null || rawAnswer === undefined || rawAnswer === '') return fallback;
+
+  const normaliseText = (value) =>
+    String(value)
+      .trim()
+      .toLowerCase()
+      .replace(/^option\s+/i, '')
+      .replace(/[).:\s]+$/, '');
+
+  if (typeof rawAnswer === 'boolean') {
+    const idx = options.findIndex((opt) => /^(true|t|yes)$/i.test(String(opt).trim()));
+    if (idx >= 0) return rawAnswer ? idx : options.findIndex((o) => /^(false|f|no)$/i.test(String(o).trim()));
+    return fallback;
+  }
+
+  if (typeof rawAnswer === 'number' && Number.isFinite(rawAnswer)) {
+    if (rawAnswer >= 0 && rawAnswer < optionCount) return Math.trunc(rawAnswer);
+    if (rawAnswer >= 1 && rawAnswer <= optionCount) return Math.trunc(rawAnswer) - 1;
+    return fallback;
+  }
+
+  const text = String(rawAnswer).trim();
+  if (!text) return fallback;
+
+  // "A", "b)", "Option C", "C."
+  const letterMatch = text.match(/^(?:option\s*)?([A-Fa-f])[).:\s]*$/i);
+  if (letterMatch) {
+    const idx = letterMatch[1].toUpperCase().charCodeAt(0) - 65;
+    if (idx >= 0 && idx < optionCount) return idx;
+  }
+
+  // "0" … "5" (0-based when it fits, otherwise 1-based)
+  if (/^\d+$/.test(text)) {
+    const num = parseInt(text, 10);
+    if (num >= 0 && num < optionCount) return num;
+    if (num >= 1 && num <= optionCount) return num - 1;
+  }
+
+  // Exact option text (case-insensitive)
+  const target = normaliseText(text);
+  const idx = options.findIndex((opt) => normaliseText(opt) === target);
+  if (idx >= 0) return idx;
+
+  return fallback;
+}
+
+/**
+ * Normalises an uploaded question list into the internal shape, collecting all
+ * validation problems into one readable error instead of failing on the first.
+ */
+function normalizeImportedQuestions(rawList, slot) {
+  const problems = [];
+  const seen = new Set();
+  const normalized = [];
+
+  rawList.forEach((raw, idx) => {
+    const label = `Question #${idx + 1}`;
+    if (!raw || typeof raw !== 'object') {
+      problems.push(`${label} is not an object.`);
+      return;
+    }
+
+    const questionText = String(
+      raw.question ?? raw.text ?? raw.q ?? raw.title ?? raw.prompt ?? raw.questionText ?? ''
+    ).trim();
+
+    if (!questionText) {
+      problems.push(`${label} has no question text.`);
+      return;
+    }
+
+    if (seen.has(questionText.toLowerCase())) {
+      problems.push(`${label} duplicates an earlier question ("${questionText.slice(0, 40)}…").`);
+      return;
+    }
+    seen.add(questionText.toLowerCase());
+
+    let rawOptions = raw.options ?? raw.choices ?? raw.answers ?? raw.option;
+    let options = [];
+
+    if (Array.isArray(rawOptions)) {
+      options = rawOptions.map((opt) => String(opt ?? '').trim());
+    } else if (rawOptions && typeof rawOptions === 'object') {
+      options = Object.values(rawOptions).map((opt) => String(opt ?? '').trim());
+    }
+
+    const declaredType = String(raw.type ?? raw.questionType ?? '').toLowerCase();
+    const isTrueFalse =
+      declaredType === 'tf' ||
+      declaredType === 'true_false' ||
+      declaredType === 'truefalse' ||
+      declaredType === 'boolean';
+
+    if (!options.length && isTrueFalse) options = ['True', 'False'];
+
+    if (options.length < 2) {
+      problems.push(`${label} ("${questionText.slice(0, 40)}…") needs at least 2 options.`);
+      return;
+    }
+    if (options.some((opt) => !opt)) {
+      problems.push(`${label} has an empty option.`);
+      return;
+    }
+    if (options.length > 6) {
+      problems.push(`${label} has more than 6 options.`);
+      return;
+    }
+
+    const looksTrueFalse =
+      options.length === 2 && options.every((opt) => /^(true|false)$/i.test(opt));
+
+    const rawAnswer =
+      raw.correctAnswer ?? raw.correctIndex ?? raw.correctOption ?? raw.correct_answer ??
+      raw.answer ?? raw.correct ?? raw.correct_option ?? raw.key;
+
+    if (rawAnswer === undefined || rawAnswer === null) {
+      problems.push(`${label} has no correct answer (add "correctIndex", 0-based, or "correctAnswer").`);
+      return;
+    }
+
+    normalized.push({
+      id: raw.id ?? `${slot}_${idx + 1}`,
+      questionNumber: `Q${idx + 1}`,
+      slot,
+      category: String(raw.category ?? raw.topic ?? raw.subject ?? 'General').trim() || 'General',
+      difficulty: String(raw.difficulty ?? raw.level ?? 'BASICS').trim().toUpperCase(),
+      type: isTrueFalse || looksTrueFalse ? 'tf' : 'mcq',
+      question: questionText,
+      options,
+      correctIndex: resolveCorrectIndex(rawAnswer, options),
+      explanation: String(raw.explanation ?? raw.reason ?? raw.solution ?? '').trim()
+    });
+  });
+
+  if (problems.length) {
+    const shown = problems.slice(0, 5).join('\n• ');
+    const more = problems.length > 5 ? `\n…and ${problems.length - 5} more problem(s).` : '';
+    throw new Error(`${problems.length} question(s) could not be imported:\n• ${shown}${more}`);
+  }
+
+  if (!normalized.length) throw new Error('No valid questions found in this file.');
+  return normalized;
+}
 
 function populateSettingsForms() {
   if (!settings) return;
@@ -1454,7 +1771,7 @@ function renderQuestionsBank() {
     card.style.border = '1px solid rgba(91, 33, 182, 0.16)';
     card.style.borderLeft = '3.5px solid #d97706';
 
-    const optsHtml = q.options
+    const optsHtml = (q.options || [])
       .map(
         (opt, oIdx) => `
         <div style="font-size:13px; padding:3px 0; font-weight:${
@@ -1567,6 +1884,15 @@ async function handleSaveQuestionModal(e) {
     correctIndex: Number(document.getElementById('qedit-correct').value),
     explanation: document.getElementById('qedit-explanation').value.trim()
   };
+
+  if (!item.question) {
+    showToast('Question text cannot be empty.', true);
+    return;
+  }
+  if (item.options.length < 2 || item.options.some((opt) => !opt)) {
+    showToast('Every option needs text — fill all fields (or use True/False).', true);
+    return;
+  }
 
   if (idx >= 0) questions[idx] = item;
   else questions.push(item);

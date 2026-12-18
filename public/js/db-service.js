@@ -26,6 +26,51 @@ const STORAGE_KEYS = {
 let firebaseCtx = null;
 let initPromise = null;
 let firestoreCloudHealthy = true;
+
+/**
+ * Cloud write health. When an admin is signed in with the master (non-Firebase)
+ * password, Firestore rejects every write with `permission-denied`; without this
+ * the app silently saved to localStorage only and looked like it worked.
+ */
+const syncState = {
+  cloudError: null,
+  cloudErrorContext: null,
+  cloudBlocked: false,
+  lastWriteAt: null
+};
+
+function emitCloudStatus() {
+  try {
+    window.dispatchEvent(
+      new CustomEvent('ci-cloud-status', {
+        detail: { ...syncState, firestoreCloudHealthy }
+      })
+    );
+  } catch (_) {}
+}
+
+function reportCloudIssue(error, context) {
+  const code = String(error?.code || error?.message || 'unknown');
+  syncState.cloudError = code;
+  syncState.cloudErrorContext = context || null;
+  syncState.cloudBlocked = /permission-denied|unauthenticated|unauthorized/i.test(code);
+  firestoreCloudHealthy = false;
+  emitCloudStatus();
+}
+
+function clearCloudIssue() {
+  const hadIssue = Boolean(syncState.cloudError);
+  syncState.cloudError = null;
+  syncState.cloudErrorContext = null;
+  syncState.cloudBlocked = false;
+  syncState.lastWriteAt = new Date().toISOString();
+  firestoreCloudHealthy = true;
+  if (hadIssue) emitCloudStatus();
+}
+
+export function getSyncState() {
+  return { ...syncState, firestoreCloudHealthy };
+}
 const broadcast = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ci_live_sync') : null;
 
 function notifyLocalChange(topic) {
@@ -233,10 +278,10 @@ export async function savePortalSettings(partialSettings) {
     try {
       const { doc, setDoc } = ctx.fsMod;
       await setDoc(doc(ctx.db, 'portal_config', 'main'), updated, { merge: true });
-      firestoreCloudHealthy = true;
+      clearCloudIssue();
     } catch (err) {
-      firestoreCloudHealthy = false;
-      console.warn('Saved locally (enable Cloud Firestore in Firebase Console for cloud sync):', err?.message);
+      console.warn('Portal settings saved locally only:', err?.message);
+      reportCloudIssue(err, 'portal settings');
     }
   }
   return updated;
@@ -353,9 +398,10 @@ export async function saveQuestions(questionsArray, slot = 1) {
           updatedAt: new Date().toISOString()
         }).catch(() => {});
       }
-      firestoreCloudHealthy = true;
+      clearCloudIssue();
     } catch (err) {
-      firestoreCloudHealthy = false;
+      console.warn('Questions saved locally only:', err?.message);
+      reportCloudIssue(err, 'question bank');
     }
   }
   return questionsArray;
@@ -787,8 +833,8 @@ export async function subscribeToAdminData(onData) {
           cloudSubDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           emitCombined();
         },
-        () => {
-          firestoreCloudHealthy = false;
+        (err) => {
+          reportCloudIssue(err, 'live submissions feed');
           emitCombined();
         }
       );
@@ -800,13 +846,13 @@ export async function subscribeToAdminData(onData) {
           cloudActiveDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           emitCombined();
         },
-        () => {
-          firestoreCloudHealthy = false;
+        (err) => {
+          reportCloudIssue(err, 'live sessions feed');
           emitCombined();
         }
       );
-    } catch (_) {
-      firestoreCloudHealthy = false;
+    } catch (err) {
+      reportCloudIssue(err, 'live monitor');
     }
   }
 
@@ -851,22 +897,29 @@ export async function loginAdmin(emailInput, passwordInput) {
     const { signInWithEmailAndPassword } = ctx.authMod;
     try {
       const cred = await signInWithEmailAndPassword(ctx.auth, normalizedEmail, passwordInput);
-      sessionStorage.setItem(
-        STORAGE_KEYS.ADMIN_SESSION,
-        JSON.stringify({ email: normalizedEmail, loggedInAt: Date.now(), mode: 'firebase' })
-      );
+      persistAdminSession({ email: normalizedEmail, mode: 'firebase' });
       return { email: normalizedEmail, mode: 'firebase' };
     } catch (err) {
       // If Firebase Auth fails with invalid credentials, check if master emergency credentials match
       if (validHash && (allowedList.length === 0 || allowedList.includes(normalizedEmail))) {
-        sessionStorage.setItem(
-          STORAGE_KEYS.ADMIN_SESSION,
-          JSON.stringify({ email: normalizedEmail, loggedInAt: Date.now(), mode: 'master' })
-        );
+        persistAdminSession({ email: normalizedEmail, mode: 'master' });
         return { email: normalizedEmail, mode: 'master' };
       }
       const code = String(err?.code || '');
-      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      if (code === 'auth/user-not-found') {
+        throw new Error(
+          'No Firebase account exists for this email. Create it in Firebase Console → Authentication → Users (Email/Password), then sign in again.'
+        );
+      }
+      if (code === 'auth/operation-not-allowed') {
+        throw new Error(
+          'Email/Password sign-in is disabled. Enable it in Firebase Console → Authentication → Sign-in method → Email/Password.'
+        );
+      }
+      if (code === 'auth/too-many-requests') {
+        throw new Error('Too many failed attempts. Wait a minute and try again.');
+      }
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
         throw new Error('Invalid email or password. Please verify your administrator credentials.');
       }
       throw new Error(err?.message || 'Firebase Authentication failed.');
@@ -882,11 +935,88 @@ export async function loginAdmin(emailInput, passwordInput) {
     throw new Error('Invalid administrator password.');
   }
 
-  sessionStorage.setItem(
-    STORAGE_KEYS.ADMIN_SESSION,
-    JSON.stringify({ email: normalizedEmail, loggedInAt: Date.now(), mode: 'local' })
-  );
+  persistAdminSession({ email: normalizedEmail, mode: 'local' });
   return { email: normalizedEmail, mode: 'local' };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Admin Session Persistence                                                  */
+/* -------------------------------------------------------------------------- */
+/*
+ * The session used to live in sessionStorage only, so a refresh in a restored
+ * tab, or any new tab, bounced the coordinator back to the sign-in screen.
+ * Sessions now persist in localStorage with a rolling expiry, while still
+ * reading (and upgrading) any sessionStorage value written by older builds.
+ */
+
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+function persistAdminSession(payload) {
+  const now = Date.now();
+  const record = {
+    ...payload,
+    loggedInAt: payload.loggedInAt || now,
+    savedAt: now,
+    expiresAt: now + ADMIN_SESSION_TTL_MS
+  };
+  try {
+    localStorage.setItem(STORAGE_KEYS.ADMIN_SESSION, JSON.stringify(record));
+  } catch (_) {}
+  try {
+    sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
+  } catch (_) {}
+}
+
+function readAdminSession() {
+  const stores = [];
+  try { stores.push(localStorage); } catch (_) {}
+  try { stores.push(sessionStorage); } catch (_) {}
+
+  for (const store of stores) {
+    let raw = null;
+    try { raw = store.getItem(STORAGE_KEYS.ADMIN_SESSION); } catch (_) {}
+    if (!raw) continue;
+
+    let parsed = null;
+    try { parsed = JSON.parse(raw); } catch (_) { parsed = null; }
+
+    if (!parsed || !parsed.email) {
+      try { store.removeItem(STORAGE_KEYS.ADMIN_SESSION); } catch (_) {}
+      continue;
+    }
+
+    const expired = parsed.expiresAt ? Date.now() > parsed.expiresAt : false;
+    if (expired) {
+      try { store.removeItem(STORAGE_KEYS.ADMIN_SESSION); } catch (_) {}
+      continue;
+    }
+    return parsed;
+  }
+  return null;
+}
+
+/** Waits for Firebase to restore a persisted sign-in before deciding. */
+function waitForAuthUser(ctx, timeoutMs = 2500) {
+  const auth = ctx && ctx.auth;
+  if (!auth) return Promise.resolve(null);
+  if (auth.currentUser) return Promise.resolve(auth.currentUser);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let unsub = () => {};
+    const finish = (user) => {
+      if (settled) return;
+      settled = true;
+      try { unsub(); } catch (_) {}
+      resolve(user || null);
+    };
+    try {
+      unsub = ctx.authMod.onAuthStateChanged(auth, (user) => finish(user), () => finish(null));
+    } catch (_) {
+      return resolve(null);
+    }
+    setTimeout(() => finish(auth.currentUser || null), timeoutMs);
+  });
 }
 
 export async function getActiveAdminSession() {
@@ -894,27 +1024,29 @@ export async function getActiveAdminSession() {
     .filter(Boolean)
     .map((e) => e.toLowerCase());
 
+  const isAllowed = (email) =>
+    ADMIN_ACCESS.allowAnyFirebaseUser || allowedList.length === 0 || allowedList.includes(email);
+
   const ctx = await initBackend();
-  if (ctx.mode === 'firebase' && ctx.auth.currentUser) {
-    const email = String(ctx.auth.currentUser.email || '').toLowerCase();
-    if (ADMIN_ACCESS.allowAnyFirebaseUser || allowedList.length === 0 || allowedList.includes(email)) {
-      return { email, mode: 'firebase' };
+
+  if (ctx.mode === 'firebase') {
+    const user = await waitForAuthUser(ctx);
+    if (user && user.email) {
+      const email = String(user.email).toLowerCase();
+      if (isAllowed(email)) return { email, mode: 'firebase' };
     }
   }
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEYS.ADMIN_SESSION);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const storedEmail = String(parsed.email || '').toLowerCase();
-    if (ADMIN_ACCESS.allowAnyFirebaseUser || allowedList.length === 0 || allowedList.includes(storedEmail)) {
-      return parsed;
-    }
-  } catch (_) {}
+
+  const stored = readAdminSession();
+  if (stored && isAllowed(String(stored.email).toLowerCase())) {
+    return { ...stored, email: String(stored.email).toLowerCase() };
+  }
   return null;
 }
 
 export async function logoutAdmin() {
-  sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION);
+  try { localStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION); } catch (_) {}
+  try { sessionStorage.removeItem(STORAGE_KEYS.ADMIN_SESSION); } catch (_) {}
   const ctx = await initBackend();
   if (ctx.mode === 'firebase' && ctx.authMod) {
     try {
