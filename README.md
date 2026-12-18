@@ -77,32 +77,108 @@ Alternatively, you can wrap them in a `"questions"` property:
 
 ## Firebase Configuration
 
-To connect this portal to your own Firebase project, update `FIREBASE_CONFIG` in [`public/js/firebase-config.js`](public/js/firebase-config.js) and the default project ID in [`.firebaserc`](.firebaserc):
+The live project is **`caliber-interconnect`**; it is wired in three places:
+
+| File | Purpose |
+| --- | --- |
+| [`public/js/firebase-config.js`](public/js/firebase-config.js) | Web SDK config used by the browser (`FIREBASE_CONFIG`) |
+| [`.firebaserc`](.firebaserc) | Default project for the Firebase CLI |
+| [`firebase.json`](firebase.json) | Hosting (`public/`, clean URLs) + Firestore rules & indexes |
 
 ```javascript
 export const FIREBASE_CONFIG = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "your-project-id.firebaseapp.com",
-  projectId: "your-project-id",
-  storageBucket: "your-project-id.firebasestorage.app",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID",
-  measurementId: "YOUR_MEASUREMENT_ID"
+  apiKey: "AIzaSy…",
+  authDomain: "caliber-interconnect.firebaseapp.com",
+  projectId: "caliber-interconnect",
+  storageBucket: "caliber-interconnect.firebasestorage.app",
+  messagingSenderId: "751343840275",
+  appId: "1:751343840275:web:72ad077656d5da2e7363e6",
+  measurementId: "G-J3ZPENYQLP"
 };
 ```
 
-### Local Preview
-Run the local preview server:
+> These Web SDK values are public by design (they ship to every browser). Access is
+> enforced by Firestore security rules and Firebase Auth — never put a service
+> account key or admin secret in this file.
+
+---
+
+## Publish Everything (one command)
+
+Everything is driven by [`deploy.sh`](deploy.sh):
+
+```bash
+bash deploy.sh            # connect (if needed) + sync web config + deploy everything
+```
+
+That single command:
+
+1. **Checks your setup** — Node 18+, `firebase.json`, `public/`, rules and indexes.
+2. **Connects to Firebase** — opens the Google login (skipped if you already signed in).
+3. **Verifies the project** — confirms `caliber-interconnect` is reachable and writes `.firebaserc`.
+4. **Pulls the real Web SDK config** from the project into `public/js/firebase-config.js`.
+5. **Deploys all targets** — Hosting, Firestore rules and Firestore indexes.
+
+### Other commands
+
+```bash
+bash deploy.sh doctor          # check the local setup, touches nothing remote
+bash deploy.sh connect         # login + verify project + sync the web config
+bash deploy.sh config          # only refresh public/js/firebase-config.js
+bash deploy.sh deploy          # only deploy hosting + rules + indexes
+bash deploy.sh deploy --dry-run   # validate the deploy without publishing
+bash deploy.sh all --project my-other-project
+```
+
+The same commands are available through npm:
+
+```bash
+npm run firebase:doctor
+npm run deploy:all     # = bash deploy.sh all
+npm run deploy         # = bash deploy.sh deploy
+```
+
+### Deploying from CI (no browser)
+
+```bash
+npx firebase-tools login:ci          # prints a 1//… token
+FIREBASE_TOKEN='1//…' bash deploy.sh all -y
+```
+
+On GitHub, add the `FIREBASE_SERVICE_ACCOUNT_CALIBER_INTERCONNECT` repository secret
+(Project settings → Service accounts → Generate new private key). Every push to `main`
+— or a manual **Deploy to Firebase** workflow run — then publishes Hosting, security
+rules and indexes automatically. Without the secret the workflow skips cleanly.
+
+### One-time console setup (only if the project is brand new)
+
+- **Build → Firestore Database → Create database** (production mode, `asia-south1` is a good region for India).
+- **Build → Authentication → Sign-in method → Email/Password → Enable**, then create the admin accounts under the **Users** tab.
+- **Project settings → Your apps → Web (</>)** — register an app so `bash deploy.sh config` can pull its SDK config.
+
+After deploying, the portal lives at:
+
+- `https://caliber-interconnect.web.app/` — candidate assessment
+- `https://caliber-interconnect.web.app/admin` — administrator console
+- `https://caliber-interconnect.web.app/verify` — result verification
+
+---
+
+## Local Preview
+
 ```bash
 npm start
 ```
-Open [http://localhost:3000](http://localhost:3000) for the candidate portal, and [http://localhost:3000/admin](http://localhost:3000/admin) for the admin console.
 
-### Deploying to Firebase
-```bash
-# Login to Firebase CLI
-npx firebase-tools login
+Open [http://localhost:3000](http://localhost:3000) for the candidate portal and
+[http://localhost:3000/admin](http://localhost:3000/admin) for the admin console.
+Without Firebase credentials the app falls back to local browser storage automatically.
 
-# Deploy Firestore rules & Hosting
-npx firebase-tools deploy --project <your-firebase-project-id>
-```
+---
+
+## Security notes before a real drive
+
+- `firestore.rules` currently allows public `create` on `active_sessions` and
+  `reg_locks` (needed by the proctoring flow) — review before high-stakes use.
+- Admin access is gated by Firebase Auth plus the `ADMIN_ACCESS` list in
+  `public/js/firebase-config.js`; keep that list in sync with the Auth users.

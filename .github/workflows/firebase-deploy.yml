@@ -1,22 +1,56 @@
-name: Deploy to Firebase Hosting on merge
+name: Deploy to Firebase (Hosting + Firestore rules + indexes)
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: Firebase project id (leave empty for caliber-interconnect)
+        required: false
+        default: caliber-interconnect
+
+concurrency:
+  group: firebase-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  deploy_live:
-    if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CALIBER_INTERCONNECT != '' }}
+  deploy:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Deploy to Firebase Hosting
-        uses: FirebaseExtended/action-hosting-deploy@v0
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          repoToken: ${{ secrets.GITHUB_TOKEN }}
-          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CALIBER_INTERCONNECT }}
-          channelId: live
-          projectId: caliber-interconnect
+          node-version: '20'
+
+      - name: Skip when the service account secret is not configured
+        id: guard
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CALIBER_INTERCONNECT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "FIREBASE_SERVICE_ACCOUNT_CALIBER_INTERCONNECT is not set — skipping deploy."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Authenticate to Google Cloud
+        if: steps.guard.outputs.configured == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CALIBER_INTERCONNECT }}
+
+      - name: Deploy hosting, rules and indexes
+        if: steps.guard.outputs.configured == 'true'
+        env:
+          PROJECT_ID: ${{ github.event.inputs.project_id || 'caliber-interconnect' }}
+        run: |
+          npx --yes firebase-tools@latest deploy \
+            --only hosting,firestore:rules,firestore:indexes \
+            --project "$PROJECT_ID" \
+            --non-interactive

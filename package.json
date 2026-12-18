@@ -7,8 +7,13 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs",
-    "deploy": "npx firebase-tools deploy",
+    "firebase:doctor": "bash deploy.sh doctor",
+    "firebase:connect": "bash deploy.sh connect",
+    "firebase:config": "bash deploy.sh config",
+    "deploy": "bash deploy.sh deploy",
+    "deploy:all": "bash deploy.sh all",
+    "publish": "bash deploy.sh all",
     "deploy:hosting": "npx firebase-tools deploy --only hosting",
-    "deploy:rules": "npx firebase-tools deploy --only firestore:rules"
+    "deploy:rules": "npx firebase-tools deploy --only firestore:rules,firestore:indexes"
   }
 }
